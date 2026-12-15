@@ -8,6 +8,7 @@ const TIMEOUT_MS = 20_000;
 export interface ContactRequest {
   firstName: string;
   email: string;
+  message: string;
 }
 
 /** Why HubSpot refused a submission: the email itself, or anything else. */
@@ -21,11 +22,11 @@ export class ContactError extends Error {
   }
 }
 
-/** The redesign asks for a first name and a work email, the two contact fields HubSpot needs to follow up. */
 export function hubSpotFields(request: ContactRequest) {
   return [
     { objectTypeId: "0-1", name: "firstname", value: request.firstName.trim() },
     { objectTypeId: "0-1", name: "email", value: request.email.trim() },
+    { objectTypeId: "0-1", name: "message", value: request.message.trim() },
   ];
 }
 
