@@ -7,29 +7,62 @@ const ok = () => new Response(JSON.stringify({ inlineMessage: "Thanks" }), { sta
 const refused = (errorType: string) =>
   new Response(JSON.stringify({ status: "error", errors: [{ errorType, message: "no" }] }), { status: 400 });
 
-const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+const messageLabel = "Tell us what you are interested in";
+const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement | HTMLTextAreaElement;
 const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
 const send = () => fireEvent.click(screen.getByRole("button", { name: "Request a demo" }));
 
 function fillIn() {
   type("First name", " Ana ");
   type("Work email", "ana@acme.com");
+  type(messageLabel, " Scouting targets.\nComparing companies. ");
 }
 
 describe("the contact form", () => {
-  it("asks for a first name, then a valid email, and sends nothing until both are there", () => {
+  it("requires all three fields and focuses the first invalid field", () => {
     const fetch = vi.spyOn(globalThis, "fetch");
     render(<ContactForm />);
+    expect(field("First name").required).toBe(true);
+    expect(field("Work email").required).toBe(true);
+    expect(field(messageLabel).required).toBe(true);
+
+    type("First name", "   ");
     send();
     expect(screen.getByRole("alert").textContent).toBe("Please add your first name.");
     expect(field("First name").getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(field("First name"));
 
     type("First name", "Ana");
-    type("Work email", "ana@acme");
+    for (const email of ["", "ana@acme"]) {
+      type("Work email", email);
+      send();
+      expect(screen.getByRole("alert").textContent).toBe("Enter a valid email address.");
+      expect(document.activeElement).toBe(field("Work email"));
+    }
+
+    type("Work email", "ana@acme.com");
+    for (const message of ["", " \n "]) {
+      type(messageLabel, message);
+      send();
+      const alert = screen.getByRole("alert");
+      expect(alert.textContent).toBe("Please tell us what you are interested in.");
+      expect(field(messageLabel).getAttribute("aria-invalid")).toBe("true");
+      expect(field(messageLabel).getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
+      expect(document.activeElement).toBe(field(messageLabel));
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects a message over the character limit before sending", () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    render(<ContactForm />);
+    fillIn();
+    expect(field(messageLabel).maxLength).toBe(500);
+    type(messageLabel, "x".repeat(501));
     send();
-    expect(screen.getByRole("alert").textContent).toBe("Enter a valid email address.");
-    expect(document.activeElement).toBe(field("Work email"));
+
+    expect(screen.getByRole("alert").textContent).toBe("Keep your message to 500 characters or fewer.");
+    expect(document.activeElement).toBe(field(messageLabel));
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -44,12 +77,13 @@ describe("the contact form", () => {
     expect(fetch).not.toHaveBeenCalled();
 
     type("Work email", "ana@verizon.com");
+    type(messageLabel, "Scouting targets.");
     send();
     expect(await screen.findByRole("status")).toBeTruthy();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("sends the first name and email to HubSpot, then thanks the visitor by name", async () => {
+  it("sends all three fields to HubSpot, then thanks the visitor by name", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(ok());
     render(<ContactForm />);
     fillIn();
@@ -67,6 +101,7 @@ describe("the contact form", () => {
     expect(body.fields).toEqual([
       { objectTypeId: "0-1", name: "firstname", value: "Ana" },
       { objectTypeId: "0-1", name: "email", value: "ana@acme.com" },
+      { objectTypeId: "0-1", name: "message", value: "Scouting targets.\nComparing companies." },
     ]);
     expect(body.context).toEqual({ pageUri: window.location.href, pageName: document.title });
   });
@@ -93,6 +128,7 @@ describe("the contact form", () => {
       "We couldn't send your message. Try again in a moment. You can also write to sales@nucla.com.",
     );
     expect(field("Work email").value).toBe("ana@acme.com");
+    expect(field(messageLabel).value).toBe(" Scouting targets.\nComparing companies. ");
     expect((screen.getByRole("button", { name: "Request a demo" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
